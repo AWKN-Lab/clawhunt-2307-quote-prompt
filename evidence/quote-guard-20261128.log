@@ -4,6 +4,9 @@ E03: 7 quotes, schema + verbatim OK
 E04: 7 quotes, schema + verbatim OK
 E05: 7 quotes, schema + verbatim OK
 negative control: fabricated quote intercepted
+negative control placeholder: source seq 8 intercepted
+negative control amount: source seq 10 intercepted
+negative control sensitive: source seq 1 intercepted
 prompt file: OK
 total quotes checked: 35
 QUOTE GUARD CHECK: PASS

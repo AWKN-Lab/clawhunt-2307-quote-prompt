@@ -16,8 +16,23 @@ from .prompt_loader import PROMPT_VERSION, load_prompt, render_prompt
 from .schema import MAX_QUOTES, MAX_TEXT_LEN, MIN_QUOTES, MIN_TEXT_LEN, validate_output
 
 FILLER_WORDS = ("嗯", "啊", "那个", "就是说", "然后", "其实", "呃")
+# 步骤连接词：只允许删句首，句中一律保留（M5：全局替换会删正常语义）。
+CONNECTIVE_FILLERS = frozenset({"然后"})
+# 句子标点：独立填充词须被这类标点夹在中间才可删。
+_SENTENCE_PUNCT = "，。；：、！？…"
 PLACEHOLDER_RE = re.compile(r"\[[A-Z]+_\d+\]")
 AMOUNT_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?\s*(?:元|万|亿|美元|块|%|％)")
+# 他人隐私与未公开商业数据的排除规则表（M7）。每条规则命中即拦截该分段，
+# 动作一律是排除、不入选；未列入本表的类型不在样品识别边界内，须走生产
+# 复核门禁人工复核，样品不得自行放宽或猜测。
+SENSITIVE_MARKERS = ("身份证", "银行卡", "密码", "手机号码", "家庭住址")
+COMMERCIAL_MARKERS = ("内部定价", "未公开", "商业机密", "合同金额", "底价")
+EXCLUSION_RULES = (
+    ("E-PLACEHOLDER", "含脱敏占位符（如 [PHONE_1]）", "排除该分段，不入选"),
+    ("E-AMOUNT", "含金额数字", "排除该分段，不入选"),
+    ("E-PRIVACY", "含他人隐私标记（身份证、银行卡、密码、手机号码、家庭住址）", "排除该分段，不入选"),
+    ("E-COMMERCIAL", "含未公开商业数据标记（内部定价、未公开、商业机密、合同金额、底价）", "排除该分段，不入选"),
+)
 ALLOWED_ROLES = ("host", "guest")
 
 THEME_KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -35,10 +50,48 @@ REASON_BY_THEME: dict[str, str] = {
 
 
 def strip_fillers(text: str) -> str:
-    """去掉口语填充词；其余字符一字不动，不得改写、不得拼接。"""
+    """按位置删口语填充词；其余字符一字不动，不得改写、不得拼接。
+
+    位置规则（M5，不再全局替换）：
+    1. 句首：反复删开头的填充词，可带一个后随标点或空格；
+    2. 句尾：反复删结尾的填充词，可带一个前随标点；
+    3. 独立填充词：被句子标点夹在中间的非连接词填充词可删，并合掉一个标点；
+    4. 句中作步骤连接词的“然后”等一律保留，原样不动。
+    """
     out = text
+    punct = _SENTENCE_PUNCT
+    # 1. 句首。
+    changed = True
+    while changed:
+        changed = False
+        for word in FILLER_WORDS:
+            if out.startswith(word):
+                rest = out[len(word):]
+                if rest[:1] in punct or rest[:1] in (" ", "\t"):
+                    rest = rest[1:]
+                out = rest
+                changed = True
+                break
+    # 2. 句尾。
+    changed = True
+    while changed:
+        changed = False
+        for word in FILLER_WORDS:
+            if out.endswith(word):
+                head = out[: -len(word)]
+                if head[-1:] in punct:
+                    head = head[:-1]
+                out = head
+                changed = True
+                break
+    # 3. 独立填充词（连接词除外）。
     for word in FILLER_WORDS:
-        out = out.replace(word, "")
+        if word in CONNECTIVE_FILLERS:
+            continue
+        pattern = re.compile(
+            "([" + re.escape(punct) + "])" + re.escape(word) + "([" + re.escape(punct) + "])"
+        )
+        out = pattern.sub(r"\1", out)
     return out
 
 
@@ -50,6 +103,26 @@ def contains_placeholder(text: str) -> bool:
 def contains_amount(text: str) -> bool:
     """是否含金额数字，如 300万、500元。"""
     return AMOUNT_RE.search(text) is not None
+
+
+def contains_sensitive(text: str) -> bool:
+    """是否含他人隐私或未公开商业数据标记（见 EXCLUSION_RULES）。"""
+    return any(
+        marker in text for marker in SENSITIVE_MARKERS + COMMERCIAL_MARKERS
+    )
+
+
+def exclusion_reason(text: str) -> str | None:
+    """命中排除规则时返回规则编号，未命中返回 None。"""
+    if contains_placeholder(text):
+        return "E-PLACEHOLDER"
+    if contains_amount(text):
+        return "E-AMOUNT"
+    if any(marker in text for marker in SENSITIVE_MARKERS):
+        return "E-PRIVACY"
+    if any(marker in text for marker in COMMERCIAL_MARKERS):
+        return "E-COMMERCIAL"
+    return None
 
 
 def classify_theme(text: str) -> str:
@@ -70,8 +143,9 @@ def extract_quotes(
 ) -> dict:
     """从一期转写稿抽取 5–10 条金句候选。
 
-    过滤顺序：角色 → 占位符 → 金额 → 去填充词 → 长度。
-    返回值已通过 schema 校验；候选不足 5 条时报错，不输出半成品。
+    过滤顺序：角色 → 占位符 → 金额 → 隐私/商业数据排除 → 去填充词 → 长度。
+    返回值已通过 schema 校验；候选不足 5 条时报错，不输出半成品，
+    也不放宽任何安全规则去凑数（M7）。
     """
     if prompt_path is not None:
         load_prompt(prompt_path)
@@ -84,6 +158,8 @@ def extract_quotes(
         if contains_placeholder(raw):
             continue
         if contains_amount(raw):
+            continue
+        if contains_sensitive(raw):
             continue
         text = strip_fillers(raw)
         if not MIN_TEXT_LEN <= len(text) <= MAX_TEXT_LEN:

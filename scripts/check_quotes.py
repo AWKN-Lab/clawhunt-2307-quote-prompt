@@ -48,6 +48,51 @@ def main() -> int:
         print("negative control: FAILED (fabricated quote passed)")
     else:
         print("negative control: fabricated quote intercepted")
+    # M6/M7 负控：守卫重新检查原始分段，占位符、金额、敏感标记三类都须拦截，
+    # 即使候选逐字与原文一致（模型输出可能绕过抽取阶段过滤）。
+    by_seq = {s["seq"]: s for s in data["segments"]}
+    for label, seq in (
+        ("placeholder", 8),
+        ("amount", 10),
+    ):
+        segment = by_seq[seq]
+        crafted = {
+            "text": ex.strip_fillers(segment["text"]),
+            "seq": segment["seq"],
+            "speaker_role": segment["speaker_role"],
+            "theme": "观点",
+            "reason": "一句话点明判断，可直接引用。",
+        }
+        found = guard.verify({"quotes": [crafted]}, data["segments"])
+        if not found:
+            problems.append(
+                "negative control FAILED: %s source seq %d was not intercepted" % (label, seq)
+            )
+            print("negative control %s: FAILED" % label)
+        else:
+            print("negative control %s: source seq %d intercepted" % (label, seq))
+    sensitive_transcript = [
+        {
+            "seq": 1,
+            "speaker_role": "host",
+            "timestamp": "00:00:01",
+            "text": "这次合作的内部定价千万不要告诉别人呀",
+        }
+    ]
+    segment = sensitive_transcript[0]
+    crafted = {
+        "text": ex.strip_fillers(segment["text"]),
+        "seq": segment["seq"],
+        "speaker_role": segment["speaker_role"],
+        "theme": "观点",
+        "reason": "一句话点明判断，可直接引用。",
+    }
+    found = guard.verify({"quotes": [crafted]}, sensitive_transcript)
+    if not found:
+        problems.append("negative control FAILED: sensitive source was not intercepted")
+        print("negative control sensitive: FAILED")
+    else:
+        print("negative control sensitive: source seq 1 intercepted")
     prompt_problems = check_prompt_file(PROMPT_PATH)
     problems += prompt_problems
     print("prompt file: %s" % ("OK" if not prompt_problems else prompt_problems))

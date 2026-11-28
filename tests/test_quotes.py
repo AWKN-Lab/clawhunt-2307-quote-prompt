@@ -25,7 +25,7 @@ from src.prompt_loader import (  # noqa: E402
     load_prompt,
     render_prompt,
 )
-from src.schema import validate_output  # noqa: E402
+from src.schema import load_schema, validate_output  # noqa: E402
 
 PROMPT_PATH = ROOT / "prompts" / "ip.quotes.v1.md"
 EPISODES = ["E01", "E02", "E03", "E04", "E05"]
@@ -269,3 +269,179 @@ def test_extract_raises_when_too_few_eligible():
     ]
     with pytest.raises(ValueError):
         ex.extract_quotes(transcript, "E99", PROMPT_PATH)
+
+
+# ---- M5：去填充词只按位置删，句中步骤连接词保留 ----
+
+
+def test_m5_mid_sentence_connector_ranhou_kept():
+    sentence = "先把问题写下来，然后动手做就不会乱"
+    assert ex.strip_fillers(sentence) == sentence
+
+
+def test_m5_leading_filler_still_removed():
+    assert (
+        ex.strip_fillers("嗯那个我觉得先把小事做好再做大事")
+        == "我觉得先把小事做好再做大事"
+    )
+    assert ex.strip_fillers("然后我们就决定先试一个月看看") == "我们就决定先试一个月看看"
+
+
+def test_m5_trailing_filler_removed():
+    assert (
+        ex.strip_fillers("我觉得先把小事做好再做大事啊")
+        == "我觉得先把小事做好再做大事"
+    )
+
+
+def test_m5_standalone_filler_removed():
+    assert (
+        ex.strip_fillers("我觉得，嗯，先把小事做好再做大事")
+        == "我觉得，先把小事做好再做大事"
+    )
+
+
+# ---- M6：引用守卫重新检查原始分段（占位符 / 金额 / 敏感标记） ----
+
+
+def _crafted_quote_from_segment(segment: dict) -> dict:
+    return {
+        "text": ex.strip_fillers(segment["text"]),
+        "seq": segment["seq"],
+        "speaker_role": segment["speaker_role"],
+        "theme": "观点",
+        "reason": "一句话点明判断，可直接引用。",
+    }
+
+
+def test_m6_guard_rejects_placeholder_source():
+    data = load_episode("E01")
+    segment = next(s for s in data["segments"] if s["seq"] == 8)
+    output = {"quotes": [_crafted_quote_from_segment(segment)]}
+    problems = guard.verify(output, data["segments"])
+    assert any("placeholder" in p for p in problems)
+
+
+def test_m6_guard_rejects_amount_source():
+    data = load_episode("E01")
+    segment = next(s for s in data["segments"] if s["seq"] == 10)
+    output = {"quotes": [_crafted_quote_from_segment(segment)]}
+    problems = guard.verify(output, data["segments"])
+    assert any("amount" in p for p in problems)
+
+
+def test_m6_guard_rejects_sensitive_source():
+    transcript = [
+        {
+            "seq": 1,
+            "speaker_role": "host",
+            "timestamp": "00:00:01",
+            "text": "这次合作的内部定价千万不要告诉别人呀",
+        }
+    ]
+    quote = _crafted_quote_from_segment(transcript[0])
+    output = {"quotes": [quote]}
+    problems = guard.verify(output, transcript)
+    assert any("private or commercial" in p for p in problems)
+
+
+def test_m6_guard_positive_still_passes():
+    output, data = extract("E02")
+    assert guard.verify(output, data["segments"]) == []
+
+
+# ---- M7：隐私 / 未公开商业数据排除有执行机制，候选不足不放宽 ----
+
+
+def test_m7_sensitive_sentence_excluded():
+    data = load_episode("E01")
+    segments = list(data["segments"]) + [
+        {
+            "seq": 13,
+            "speaker_role": "host",
+            "timestamp": "00:13:00",
+            "text": "这次合作的内部定价千万不要告诉别人呀",
+        },
+        {
+            "seq": 14,
+            "speaker_role": "guest",
+            "timestamp": "00:14:00",
+            "text": "请把身份证号码发给我先登记一下吧",
+        },
+    ]
+    output = ex.extract_quotes(segments, "E01", PROMPT_PATH)
+    texts = [q["text"] for q in output["quotes"]]
+    assert len(output["quotes"]) == 7
+    assert "这次合作的内部定价千万不要告诉别人呀" not in texts
+    assert "请把身份证号码发给我先登记一下吧" not in texts
+
+
+def test_m7_exclusion_reason_table():
+    assert ex.exclusion_reason("有问题可以打我电话[PHONE_1]随时联系") == "E-PLACEHOLDER"
+    assert ex.exclusion_reason("这个项目一共投入了300万元资金") == "E-AMOUNT"
+    assert ex.exclusion_reason("请把身份证号码发给我先登记一下吧") == "E-PRIVACY"
+    assert ex.exclusion_reason("这次合作的内部定价千万不要告诉别人呀") == "E-COMMERCIAL"
+    assert ex.exclusion_reason("我认为做内容先要想清楚读者是谁") is None
+    rule_ids = [rule[0] for rule in ex.EXCLUSION_RULES]
+    assert rule_ids == ["E-PLACEHOLDER", "E-AMOUNT", "E-PRIVACY", "E-COMMERCIAL"]
+    assert all(len(rule) == 3 and rule[2] for rule in ex.EXCLUSION_RULES)
+
+
+def test_m7_insufficient_candidates_not_relaxed():
+    transcript = [
+        {"seq": 1, "speaker_role": "host", "timestamp": "00:00:01", "text": "我认为做内容先要想清楚读者是谁"},
+        {"seq": 2, "speaker_role": "guest", "timestamp": "00:00:02", "text": "先把问题写下来再动手做就不会乱"},
+        {"seq": 3, "speaker_role": "host", "timestamp": "00:00:03", "text": "那年我们三个人挤在一间办公室里"},
+        {"seq": 4, "speaker_role": "guest", "timestamp": "00:00:04", "text": "回头看那次失败教会我先验证再投入"},
+        {"seq": 5, "speaker_role": "host", "timestamp": "00:00:05", "text": "这次合作的内部定价千万不要告诉别人呀"},
+        {"seq": 6, "speaker_role": "host", "timestamp": "00:00:06", "text": "有问题可以打我电话[PHONE_1]随时联系"},
+    ]
+    with pytest.raises(ValueError, match="only 4 eligible"):
+        ex.extract_quotes(transcript, "E99", PROMPT_PATH)
+
+
+def test_m7_contains_sensitive_detects():
+    assert ex.contains_sensitive("请把身份证号码发给我先登记一下吧") is True
+    assert ex.contains_sensitive("这次合作的内部定价千万不要告诉别人呀") is True
+    assert ex.contains_sensitive("我认为做内容先要想清楚读者是谁") is False
+
+
+# ---- M12：校验由交付的 schema 文件驱动 ----
+
+
+def test_m12_schema_file_drives_validation(tmp_path):
+    output, _ = extract("E01")
+    assert validate_output(output) == []
+    schema = json.loads((ROOT / "schema" / "quotes.schema.json").read_text(encoding="utf-8"))
+    schema["properties"]["quotes"]["items"]["required"] = [
+        "text",
+        "seq",
+        "speaker_role",
+        "theme",
+        "reason",
+        "source_note",
+    ]
+    tmp_schema = tmp_path / "quotes.schema.json"
+    tmp_schema.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+    problems = validate_output(output, schema_path=tmp_schema)
+    assert problems
+    assert any("source_note" in p for p in problems)
+
+
+def test_m12_schema_min_length_change_flips_result(tmp_path):
+    output, _ = extract("E01")
+    assert validate_output(output) == []
+    schema = json.loads((ROOT / "schema" / "quotes.schema.json").read_text(encoding="utf-8"))
+    schema["properties"]["quotes"]["items"]["properties"]["text"]["minLength"] = 41
+    tmp_schema = tmp_path / "quotes.schema.json"
+    tmp_schema.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+    assert validate_output(output, schema_path=tmp_schema)
+
+
+def test_m12_default_schema_is_delivered_file():
+    schema = load_schema()
+    assert schema["title"] == "金句候选抽取输出"
+    assert schema["properties"]["prompt_version"]["const"] == "ip.quotes.v1"
+    output, _ = extract("E01")
+    output["extra_key"] = "x"
+    assert validate_output(output)
