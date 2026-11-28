@@ -1,0 +1,78 @@
+{
+  "episode_id": "E05",
+  "note": "全部虚构，与任何真实人物、企业无关。",
+  "segments": [
+    {
+      "seq": 1,
+      "speaker_role": "host",
+      "timestamp": "00:01:03",
+      "text": "刚入行时每天跟着师傅跑三个工地"
+    },
+    {
+      "seq": 2,
+      "speaker_role": "guest",
+      "timestamp": "00:02:06",
+      "text": "把用户当朋友产品自然有人推荐"
+    },
+    {
+      "seq": 3,
+      "speaker_role": "host",
+      "timestamp": "00:03:09",
+      "text": "每天睡前把明天的三件事写下来"
+    },
+    {
+      "seq": 4,
+      "speaker_role": "guest",
+      "timestamp": "00:04:12",
+      "text": "回头看走得慢反而记得更清楚"
+    },
+    {
+      "seq": 5,
+      "speaker_role": "host",
+      "timestamp": "00:05:15",
+      "text": "那年冬天我们冒雪把货送到了客户手里"
+    },
+    {
+      "seq": 6,
+      "speaker_role": "guest",
+      "timestamp": "00:06:18",
+      "text": "诚信是小生意能做大的唯一办法"
+    },
+    {
+      "seq": 7,
+      "speaker_role": "guest",
+      "timestamp": "00:07:21",
+      "text": "就是说先把服务做好口碑自然会来"
+    },
+    {
+      "seq": 8,
+      "speaker_role": "host",
+      "timestamp": "00:08:24",
+      "text": "有问题可以打我电话[PHONE_1]随时联系"
+    },
+    {
+      "seq": 9,
+      "speaker_role": "audience",
+      "timestamp": "00:09:27",
+      "text": "请问老师这个方法适合新手吗"
+    },
+    {
+      "seq": 10,
+      "speaker_role": "guest",
+      "timestamp": "00:10:30",
+      "text": "这个项目一共投入了300万元资金"
+    },
+    {
+      "seq": 11,
+      "speaker_role": "host",
+      "timestamp": "00:11:33",
+      "text": "这个办法很好用"
+    },
+    {
+      "seq": 12,
+      "speaker_role": "guest",
+      "timestamp": "00:12:36",
+      "text": "我们当时花了整整三个月时间反复打磨每一个细节才把这个版本做出来交给用户使用看看效果如何"
+    }
+  ]
+}

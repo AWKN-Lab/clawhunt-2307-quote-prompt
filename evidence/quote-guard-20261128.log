@@ -1,0 +1,9 @@
+E01: 7 quotes, schema + verbatim OK
+E02: 7 quotes, schema + verbatim OK
+E03: 7 quotes, schema + verbatim OK
+E04: 7 quotes, schema + verbatim OK
+E05: 7 quotes, schema + verbatim OK
+negative control: fabricated quote intercepted
+prompt file: OK
+total quotes checked: 35
+QUOTE GUARD CHECK: PASS
