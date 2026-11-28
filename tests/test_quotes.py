@@ -491,3 +491,75 @@ def test_m13_extract_keeps_nage_project_sentence():
     texts = [q["text"] for q in output["quotes"]]
     assert "那个项目我们做了整整三年时间" in texts
     assert guard.verify(output, transcript) == []
+
+
+# ---- M18：统一保守的独立填充词判定，所有填充词删前都过词边界检查 ----
+
+
+def test_m18_leading_ranhou_with_step_verb_kept():
+    # 裁决原例：句首“然后进入下一阶段”的“然后”有步骤语义，不得删。
+    assert ex.strip_fillers("然后进入下一阶段") == "然后进入下一阶段"
+    assert ex.strip_fillers("然后进入下一阶段再做决定") == "然后进入下一阶段再做决定"
+    assert ex.strip_fillers("然后开始下一步工作") == "然后开始下一步工作"
+    assert ex.strip_fillers("然后项目要先做就不会乱") == "然后项目要先做就不会乱"
+
+
+def test_m18_leading_ranhou_with_clause_starter_still_removed():
+    # 正控：后接代词、标点或从句开头词时，“然后”仍是独立填充词，可删。
+    assert (
+        ex.strip_fillers("然后我们就决定先试一个月看看") == "我们就决定先试一个月看看"
+    )
+    assert (
+        ex.strip_fillers("然后，我觉得先把小事做好再做大事")
+        == "我觉得先把小事做好再做大事"
+    )
+    assert ex.strip_fillers("然后先把问题写下来再动手做") == "先把问题写下来再动手做"
+
+
+def test_m18_leading_other_fillers_kept_before_noun():
+    # 其余填充词同样过边界检查：后紧跟名词时保留，只删真正独立的。
+    assert ex.strip_fillers("其实项目要先做就不会乱") == "其实项目要先做就不会乱"
+    assert ex.strip_fillers("就是说项目要先做就不会乱") == "就是说项目要先做就不会乱"
+    assert ex.strip_fillers("呃项目要先做就不会乱") == "呃项目要先做就不会乱"
+    assert ex.strip_fillers("嗯项目要先做就不会乱") == "嗯项目要先做就不会乱"
+    # 回归：5 期数据里句首填充词后接从句开头词，仍可删。
+    assert ex.strip_fillers("其实做产品就是解决一个具体问题") == "做产品就是解决一个具体问题"
+    assert ex.strip_fillers("呃这个办法我试过三次都挺管用") == "这个办法我试过三次都挺管用"
+    assert ex.strip_fillers("就是说先把服务做好口碑自然会来") == "先把服务做好口碑自然会来"
+
+
+def test_m18_trailing_filler_with_content_kept():
+    # 句尾反例：直接贴着内容字的“那个”“然后”“其实”不得删。
+    assert ex.strip_fillers("我说的就是那个") == "我说的就是那个"
+    assert ex.strip_fillers("我们先做这个然后") == "我们先做这个然后"
+    assert ex.strip_fillers("这其实") == "这其实"
+    # 正控：纯句末语气词（啊）贴着内容字仍可删。
+    assert (
+        ex.strip_fillers("我觉得先把小事做好再做大事啊")
+        == "我觉得先把小事做好再做大事"
+    )
+
+
+def test_m18_mid_filler_before_noun_kept():
+    # 句中反例：填充词后接名词、无标点隔开时保留，不是独立填充词。
+    assert ex.strip_fillers("我觉得，嗯项目要先做就不会乱") == "我觉得，嗯项目要先做就不会乱"
+    assert ex.strip_fillers("我们先讨论嗯项目细节再做决定") == "我们先讨论嗯项目细节再做决定"
+    # 正控：被标点夹住的独立填充词仍可删。
+    assert (
+        ex.strip_fillers("我觉得，嗯，先把小事做好再做大事")
+        == "我觉得，先把小事做好再做大事"
+    )
+
+
+def test_m18_extract_keeps_ranhou_step_sentence():
+    transcript = [
+        {"seq": 1, "speaker_role": "host", "timestamp": "00:00:01", "text": "然后进入下一阶段再做决定"},
+        {"seq": 2, "speaker_role": "host", "timestamp": "00:00:02", "text": "我认为做内容先要想清楚读者是谁"},
+        {"seq": 3, "speaker_role": "guest", "timestamp": "00:00:03", "text": "先把问题写下来再动手做就不会乱"},
+        {"seq": 4, "speaker_role": "host", "timestamp": "00:00:04", "text": "那年我们三个人挤在一间办公室里"},
+        {"seq": 5, "speaker_role": "guest", "timestamp": "00:00:05", "text": "回头看那次失败教会我先验证再投入"},
+    ]
+    output = ex.extract_quotes(transcript, "E99", PROMPT_PATH)
+    texts = [q["text"] for q in output["quotes"]]
+    assert "然后进入下一阶段再做决定" in texts
+    assert guard.verify(output, transcript) == []

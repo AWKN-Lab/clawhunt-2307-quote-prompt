@@ -18,14 +18,17 @@ from .schema import MAX_QUOTES, MAX_TEXT_LEN, MIN_QUOTES, MIN_TEXT_LEN, validate
 FILLER_WORDS = ("嗯", "啊", "那个", "就是说", "然后", "其实", "呃")
 # 步骤连接词：只允许删句首，句中一律保留（M5：全局替换会删正常语义）。
 CONNECTIVE_FILLERS = frozenset({"然后"})
-# 句首“那个”的独立词边界检查（M13）。“那个”兼作指示代词：后紧跟名词/
-# 指代内容时是正常语义，不得删；只删真正独立的填充词。宁可多留一个
-# 填充词，不删正常语义。下列词头表示后接从句（代词、副词、情态动词、
-# 常见动词、连词），此时“那个”是填充词；未列出的词头一律保留。
-# 其他填充词是纯语气词或话语标记，不兼指示代词，沿用旧规则。
-_NAGE_DELETE_FOLLOWERS = (
+# 统一保守的独立填充词判定（M18，承接 M13）。所有填充词删除前都过
+# 词边界检查，无法确定时保留原文；不引入 NLP 模型。下列词头表示后接
+# 从句（代词、指示词、副词、情态动词、常见动词、连词），此时句首填充
+# 词是独立的，可删；未列出的词头一律保留——后紧跟名词/动词等内容词
+# 时，填充词可能带正常语义（如句首“然后进入下一阶段”的“然后”有
+# 步骤语义，“那个项目……”的“那个”是指示代词）。宁可多留一个填充
+# 词，不删正常语义。
+_FILLER_DELETE_FOLLOWERS = (
     "咱们", "我们", "你们", "他们", "她们", "它们",
     "我", "你", "他", "她", "它", "咱", "俺", "您",
+    "这", "那", "这个", "那个", "这些", "那些", "这样", "那样", "这里", "那里",
     "先", "再", "就", "还", "也", "都", "只", "又",
     "要", "能", "会", "可", "得", "想", "觉得", "认为", "知道",
     "听说", "记得", "回头", "如果", "但是", "不过", "所以",
@@ -35,6 +38,11 @@ _NAGE_DELETE_FOLLOWERS = (
     "定", "改", "换", "走", "吃", "喝", "起", "睡", "干", "聊",
     "谈", "讲", "读", "学", "教", "帮", "等",
 )
+# M13 旧名保留：同一张从句开头词表，同一判定。
+_NAGE_DELETE_FOLLOWERS = _FILLER_DELETE_FOLLOWERS
+# 纯句末语气词：句尾即使直接贴着内容字，也只是语气，可删。其余填充
+# 词（那个、就是说、然后、其实）句尾贴着内容字时可能带语义，须保留。
+_PURE_PARTICLE_FILLERS = frozenset({"嗯", "啊", "呃"})
 # 句子标点：独立填充词须被这类标点夹在中间才可删。
 _SENTENCE_PUNCT = "，。；：、！？…"
 PLACEHOLDER_RE = re.compile(r"\[[A-Z]+_\d+\]")
@@ -66,29 +74,55 @@ REASON_BY_THEME: dict[str, str] = {
 }
 
 
-def _nage_is_standalone_filler(rest: str) -> bool:
-    """句首“那个”后接 rest 时，是否可当作独立填充词删掉（M13）。
+def _is_standalone_filler(rest: str) -> bool:
+    """句首填充词后接 rest 时，是否可当作独立填充词删掉（M18）。
 
-    可删：后接为空、句子标点、空格、另一个填充词、代词或从句开头词。
-    保留：其余一切情形，如后紧跟名词/指代内容（“那个项目……”）。
+    适用全部填充词，不只“那个”。可删：后接为空、句子标点、空格、
+    另一个填充词、代词/指示词或从句开头词。保留：其余一切情形，
+    如后紧跟名词/动词等内容词（“那个项目……”“然后进入下一阶段”）。
     """
     if rest == "" or rest[:1] in _SENTENCE_PUNCT or rest[:1] in (" ", "\t"):
         return True
     if any(rest.startswith(word) for word in FILLER_WORDS):
         return True
-    return any(rest.startswith(word) for word in _NAGE_DELETE_FOLLOWERS)
+    return any(rest.startswith(word) for word in _FILLER_DELETE_FOLLOWERS)
+
+
+def _nage_is_standalone_filler(rest: str) -> bool:
+    """M13 旧名保留：与 _is_standalone_filler 同一判定。"""
+    return _is_standalone_filler(rest)
+
+
+def _is_standalone_trailing_filler(word: str, head: str) -> bool:
+    """句尾填充词 word 前接 head 时，是否可当作独立填充词删掉（M18）。
+
+    可删：前面为空、句子标点、空格、另一个填充词，或 word 本身是纯
+    句末语气词（嗯、啊、呃）。保留：其余一切情形，如直接贴着内容字
+    的“那个”（“我说的就是那个”）、“然后”（“我们先做这个然后”）。
+    """
+    if head == "" or head[-1:] in _SENTENCE_PUNCT or head[-1:] in (" ", "\t"):
+        return True
+    if any(head.endswith(filler) for filler in FILLER_WORDS):
+        return True
+    return word in _PURE_PARTICLE_FILLERS
 
 
 def strip_fillers(text: str) -> str:
     """按位置删口语填充词；其余字符一字不动，不得改写、不得拼接。
 
-    位置规则（M5，不再全局替换）：
-    1. 句首：反复删开头的填充词，可带一个后随标点或空格；其中“那个”
-       须先过独立词边界检查（M13）：后紧跟名词/指代内容时保留，只删
-       真正独立的填充词（后接为空、标点、空格、另一填充词、代词或
-       从句开头词时才可删）；
-    2. 句尾：反复删结尾的填充词，可带一个前随标点；
-    3. 独立填充词：被句子标点夹在中间的非连接词填充词可删，并合掉一个标点；
+    统一保守的独立填充词判定（M18）：所有填充词删除前都过词边界
+    检查，无法确定时保留原文；不引入 NLP 模型。
+    1. 句首：反复删开头的填充词，可带一个后随标点或空格；删前先过
+       边界检查——后接为空、标点、空格、另一填充词、代词/指示词或
+       从句开头词时才可删，后紧跟名词/动词等内容词时保留（“然后进入
+       下一阶段”的“然后”有步骤语义，不得删；“那个项目……”的
+       “那个”是指示代词，不得删）；
+    2. 句尾：反复删结尾的填充词，可带一个前随标点；删前先过边界
+       检查——前面为空、标点、空格、另一填充词，或本身是纯句末语气
+       词（嗯、啊、呃）时才可删，直接贴着内容字的“那个”“然后”等
+       保留（“我说的就是那个”不得删）；
+    3. 独立填充词：只有被句子标点夹在中间的非连接词填充词可删，
+       并合掉一个标点；后接名词、无标点隔开时保留（如“嗯项目……”）；
     4. 句中作步骤连接词的“然后”等一律保留，原样不动。
     """
     out = text
@@ -100,7 +134,7 @@ def strip_fillers(text: str) -> str:
         for word in FILLER_WORDS:
             if out.startswith(word):
                 rest = out[len(word):]
-                if word == "那个" and not _nage_is_standalone_filler(rest):
+                if not _is_standalone_filler(rest):
                     continue
                 if rest[:1] in punct or rest[:1] in (" ", "\t"):
                     rest = rest[1:]
@@ -114,6 +148,8 @@ def strip_fillers(text: str) -> str:
         for word in FILLER_WORDS:
             if out.endswith(word):
                 head = out[: -len(word)]
+                if not _is_standalone_trailing_filler(word, head):
+                    continue
                 if head[-1:] in punct:
                     head = head[:-1]
                 out = head
