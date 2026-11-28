@@ -1,4 +1,4 @@
-"""变异自证：8 个变异，须全部被对应检查抓住。
+"""变异自证：9 个变异，须全部被对应检查抓住。
 
 每个变异先改坏一处实现，再跑对应的检查；检查必须报出问题，
 变异才算被抓住（CAUGHT）。任一变异漏网（MISSED）即 exit 1。
@@ -173,6 +173,25 @@ def m8_reason_length_removed() -> None:
     record("M8", bool(problems), "; ".join(problems[:1]) or "no problem reported")
 
 
+def m9_filler_whitelist_restored() -> None:
+    """M9（M21）：从句开头词白名单被改回来 → “然后先把……”又被误删，
+    M21 测试必须报出（默认保留被破坏）。"""
+    old = ex._is_standalone_filler
+    try:
+        ex._is_standalone_filler = lambda rest: (
+            rest == ""
+            or rest[:1] in "，。；：、！？…"
+            or rest[:1] in (" ", "\t")
+            or any(rest.startswith(w) for w in ex.FILLER_WORDS)
+            or rest.startswith("先")
+        )
+        deleted = ex.strip_fillers("然后先把问题写下来再动手做")
+    finally:
+        ex._is_standalone_filler = old
+    record("M9", deleted != "然后先把问题写下来再动手做",
+           "ranhou-xian wrongly deleted to %r" % deleted)
+
+
 def main() -> int:
     m1_placeholder_filter_removed()
     m2_audience_filter_removed()
@@ -182,9 +201,10 @@ def main() -> int:
     m6_few_shot_removed()
     m7_count_cap_removed()
     m8_reason_length_removed()
+    m9_filler_whitelist_restored()
     caught = sum(1 for _, status, _ in RESULTS if status == "CAUGHT")
-    print("MUTATION CHECK: %s (%d/8 caught)" % ("PASS" if caught == 8 else "FAIL", caught))
-    return 0 if caught == 8 else 1
+    print("MUTATION CHECK: %s (%d/9 caught)" % ("PASS" if caught == 9 else "FAIL", caught))
+    return 0 if caught == 9 else 1
 
 
 if __name__ == "__main__":

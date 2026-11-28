@@ -131,10 +131,12 @@ def test_quote_text_verbatim_from_single_segment(episode_id):
 
 
 def test_filler_words_removed_not_rewritten():
+    # M21 修正：E01 seq 7 是“嗯那个我觉得……”，只删真正独立的“嗯”，
+    # “那个”后接代词“我”，有语义，保留；不再要求整期无“那个”。
     output, _ = extract("E01")
     texts = [q["text"] for q in output["quotes"]]
-    assert "我觉得先把小事做好再做大事" in texts
-    assert not any("嗯" in t or "那个" in t for t in texts)
+    assert "那个我觉得先把小事做好再做大事" in texts
+    assert not any(t.startswith("嗯") for t in texts)
 
 
 def test_no_splicing_across_segments():
@@ -279,12 +281,20 @@ def test_m5_mid_sentence_connector_ranhou_kept():
     assert ex.strip_fillers(sentence) == sentence
 
 
-def test_m5_leading_filler_still_removed():
+def test_m5_leading_filler_only_standalone_removed():
+    # M21 修正：后接内容词时保留，只删真正独立的填充词（后接标点）。
     assert (
         ex.strip_fillers("嗯那个我觉得先把小事做好再做大事")
+        == "那个我觉得先把小事做好再做大事"
+    )
+    assert ex.strip_fillers("然后我们就决定先试一个月看看") == "然后我们就决定先试一个月看看"
+    assert (
+        ex.strip_fillers("嗯，我觉得先把小事做好再做大事")
         == "我觉得先把小事做好再做大事"
     )
-    assert ex.strip_fillers("然后我们就决定先试一个月看看") == "我们就决定先试一个月看看"
+    assert (
+        ex.strip_fillers("然后，我们就决定先试一个月看看") == "我们就决定先试一个月看看"
+    )
 
 
 def test_m5_trailing_filler_removed():
@@ -466,16 +476,18 @@ def test_m13_leading_nage_with_adjective_noun_kept():
 
 
 def test_m13_leading_true_filler_nage_still_removed():
-    # 正控：真正独立的填充词仍可删（后接标点、代词、另一填充词）。
+    # 正控：真正独立的填充词仍可删（后接标点、句末、另一填充词后接标点）。
     assert (
         ex.strip_fillers("那个，我觉得先把小事做好再做大事")
         == "我觉得先把小事做好再做大事"
     )
+    # M21 修正：“那个我觉得……”后接代词“我”，有语义，保留，不再删。
     assert (
         ex.strip_fillers("那个我觉得先把小事做好再做大事")
-        == "我觉得先把小事做好再做大事"
+        == "那个我觉得先把小事做好再做大事"
     )
-    assert ex.strip_fillers("嗯那个先把问题写下来再动手做") == "先把问题写下来再动手做"
+    # M21 修正：“嗯那个先把……”只删“嗯”，“那个”后接步骤词“先”，保留。
+    assert ex.strip_fillers("嗯那个先把问题写下来再动手做") == "那个先把问题写下来再动手做"
     assert ex.strip_fillers("那个") == ""
 
 
@@ -504,16 +516,17 @@ def test_m18_leading_ranhou_with_step_verb_kept():
     assert ex.strip_fillers("然后项目要先做就不会乱") == "然后项目要先做就不会乱"
 
 
-def test_m18_leading_ranhou_with_clause_starter_still_removed():
-    # 正控：后接代词、标点或从句开头词时，“然后”仍是独立填充词，可删。
+def test_m18_leading_ranhou_only_standalone_removed():
+    # M21 修正：后接代词或步骤语义词时，“然后”有语义，保留；只在
+    # 后接标点时才是独立填充词，可删。原正控“然后先把……”仍可删是错的。
     assert (
-        ex.strip_fillers("然后我们就决定先试一个月看看") == "我们就决定先试一个月看看"
+        ex.strip_fillers("然后我们就决定先试一个月看看") == "然后我们就决定先试一个月看看"
     )
     assert (
         ex.strip_fillers("然后，我觉得先把小事做好再做大事")
         == "我觉得先把小事做好再做大事"
     )
-    assert ex.strip_fillers("然后先把问题写下来再动手做") == "先把问题写下来再动手做"
+    assert ex.strip_fillers("然后先把问题写下来再动手做") == "然后先把问题写下来再动手做"
 
 
 def test_m18_leading_other_fillers_kept_before_noun():
@@ -522,10 +535,10 @@ def test_m18_leading_other_fillers_kept_before_noun():
     assert ex.strip_fillers("就是说项目要先做就不会乱") == "就是说项目要先做就不会乱"
     assert ex.strip_fillers("呃项目要先做就不会乱") == "呃项目要先做就不会乱"
     assert ex.strip_fillers("嗯项目要先做就不会乱") == "嗯项目要先做就不会乱"
-    # 回归：5 期数据里句首填充词后接从句开头词，仍可删。
-    assert ex.strip_fillers("其实做产品就是解决一个具体问题") == "做产品就是解决一个具体问题"
-    assert ex.strip_fillers("呃这个办法我试过三次都挺管用") == "这个办法我试过三次都挺管用"
-    assert ex.strip_fillers("就是说先把服务做好口碑自然会来") == "先把服务做好口碑自然会来"
+    # M21 修正：5 期数据里这三句的填充词后接内容词，同样保留，不再删。
+    assert ex.strip_fillers("其实做产品就是解决一个具体问题") == "其实做产品就是解决一个具体问题"
+    assert ex.strip_fillers("呃这个办法我试过三次都挺管用") == "呃这个办法我试过三次都挺管用"
+    assert ex.strip_fillers("就是说先把服务做好口碑自然会来") == "就是说先把服务做好口碑自然会来"
 
 
 def test_m18_trailing_filler_with_content_kept():
@@ -562,4 +575,76 @@ def test_m18_extract_keeps_ranhou_step_sentence():
     output = ex.extract_quotes(transcript, "E99", PROMPT_PATH)
     texts = [q["text"] for q in output["quotes"]]
     assert "然后进入下一阶段再做决定" in texts
+    assert guard.verify(output, transcript) == []
+
+
+# ---- M21：默认保留——连接词/指示词后接内容词一律保留，只删真正独立的填充词 ----
+
+
+def test_m21_leading_ranhou_before_step_words_kept():
+    # 裁决原例：“然后先把问题写下来再动手做”的“然后”不得删。
+    # 同类步骤语义词（先/再/就/开始/进入/下一步/接下来）开头一律保留。
+    assert ex.strip_fillers("然后先把问题写下来再动手做") == "然后先把问题写下来再动手做"
+    assert ex.strip_fillers("然后再做决定就不会乱") == "然后再做决定就不会乱"
+    assert ex.strip_fillers("然后就开始下一步工作") == "然后就开始下一步工作"
+    assert ex.strip_fillers("然后开始下一步工作") == "然后开始下一步工作"
+    assert ex.strip_fillers("然后进入下一阶段再做决定") == "然后进入下一阶段再做决定"
+    assert ex.strip_fillers("然后下一步先验证再投入") == "然后下一步先验证再投入"
+    assert ex.strip_fillers("然后接下来先做最小版本") == "然后接下来先做最小版本"
+
+
+def test_m21_leading_other_fillers_before_content_kept():
+    # 其他连接词/指示词后接内容词同样保留：步骤词、代词、动词、名词。
+    assert ex.strip_fillers("其实先把问题写下来再动手做") == "其实先把问题写下来再动手做"
+    assert ex.strip_fillers("就是说再做决定就不会乱") == "就是说再做决定就不会乱"
+    assert ex.strip_fillers("呃开始下一步工作要先验证") == "呃开始下一步工作要先验证"
+    assert ex.strip_fillers("嗯进入下一阶段再做决定") == "嗯进入下一阶段再做决定"
+    assert ex.strip_fillers("那个先把问题写下来再动手做") == "那个先把问题写下来再动手做"
+    assert ex.strip_fillers("其实我觉得先把小事做好再做大事") == "其实我觉得先把小事做好再做大事"
+    assert ex.strip_fillers("就是说我们先做最小版本再听反馈") == "就是说我们先做最小版本再听反馈"
+    assert ex.strip_fillers("呃做产品就是解决一个具体问题") == "呃做产品就是解决一个具体问题"
+    assert ex.strip_fillers("嗯项目要先做就不会乱") == "嗯项目要先做就不会乱"
+
+
+def test_m21_only_standalone_fillers_still_removed():
+    # 正控：只在确实无语义的独立场景才删——后接标点、空格、另一填充词、句末。
+    assert (
+        ex.strip_fillers("嗯，我觉得先把小事做好再做大事")
+        == "我觉得先把小事做好再做大事"
+    )
+    assert (
+        ex.strip_fillers("然后，我觉得先把小事做好再做大事")
+        == "我觉得先把小事做好再做大事"
+    )
+    assert (
+        ex.strip_fillers("那个，我觉得先把小事做好再做大事")
+        == "我觉得先把小事做好再做大事"
+    )
+    assert ex.strip_fillers("嗯那个，先把问题写下来再动手做") == "先把问题写下来再动手做"
+    assert ex.strip_fillers("嗯那个先把问题写下来再动手做") == "那个先把问题写下来再动手做"
+    assert ex.strip_fillers("那个") == ""
+    assert (
+        ex.strip_fillers("我觉得先把小事做好再做大事啊")
+        == "我觉得先把小事做好再做大事"
+    )
+
+
+def test_m21_trailing_and_mid_step_words_kept():
+    # 句尾与句中同理：贴着内容字的填充词、句中步骤连接词一律保留。
+    assert ex.strip_fillers("我们先做这个然后") == "我们先做这个然后"
+    assert ex.strip_fillers("先把问题写下来，然后先动手做") == "先把问题写下来，然后先动手做"
+    assert ex.strip_fillers("我们先讨论，然后再做决定就不会乱") == "我们先讨论，然后再做决定就不会乱"
+
+
+def test_m21_extract_keeps_ranhou_xian_sentence():
+    transcript = [
+        {"seq": 1, "speaker_role": "host", "timestamp": "00:00:01", "text": "然后先把问题写下来再动手做"},
+        {"seq": 2, "speaker_role": "host", "timestamp": "00:00:02", "text": "我认为做内容先要想清楚读者是谁"},
+        {"seq": 3, "speaker_role": "guest", "timestamp": "00:00:03", "text": "先把问题写下来再动手做就不会乱"},
+        {"seq": 4, "speaker_role": "host", "timestamp": "00:00:04", "text": "那年我们三个人挤在一间办公室里"},
+        {"seq": 5, "speaker_role": "guest", "timestamp": "00:00:05", "text": "回头看那次失败教会我先验证再投入"},
+    ]
+    output = ex.extract_quotes(transcript, "E99", PROMPT_PATH)
+    texts = [q["text"] for q in output["quotes"]]
+    assert "然后先把问题写下来再动手做" in texts
     assert guard.verify(output, transcript) == []
