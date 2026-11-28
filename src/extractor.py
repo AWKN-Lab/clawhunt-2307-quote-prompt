@@ -18,6 +18,23 @@ from .schema import MAX_QUOTES, MAX_TEXT_LEN, MIN_QUOTES, MIN_TEXT_LEN, validate
 FILLER_WORDS = ("嗯", "啊", "那个", "就是说", "然后", "其实", "呃")
 # 步骤连接词：只允许删句首，句中一律保留（M5：全局替换会删正常语义）。
 CONNECTIVE_FILLERS = frozenset({"然后"})
+# 句首“那个”的独立词边界检查（M13）。“那个”兼作指示代词：后紧跟名词/
+# 指代内容时是正常语义，不得删；只删真正独立的填充词。宁可多留一个
+# 填充词，不删正常语义。下列词头表示后接从句（代词、副词、情态动词、
+# 常见动词、连词），此时“那个”是填充词；未列出的词头一律保留。
+# 其他填充词是纯语气词或话语标记，不兼指示代词，沿用旧规则。
+_NAGE_DELETE_FOLLOWERS = (
+    "咱们", "我们", "你们", "他们", "她们", "它们",
+    "我", "你", "他", "她", "它", "咱", "俺", "您",
+    "先", "再", "就", "还", "也", "都", "只", "又",
+    "要", "能", "会", "可", "得", "想", "觉得", "认为", "知道",
+    "听说", "记得", "回头", "如果", "但是", "不过", "所以",
+    "可是", "然而", "而且", "或者", "接着", "于是",
+    "做", "说", "去", "来", "给", "让", "看", "听", "写", "试",
+    "办", "弄", "搞", "拿", "用", "买", "卖", "找", "问", "选",
+    "定", "改", "换", "走", "吃", "喝", "起", "睡", "干", "聊",
+    "谈", "讲", "读", "学", "教", "帮", "等",
+)
 # 句子标点：独立填充词须被这类标点夹在中间才可删。
 _SENTENCE_PUNCT = "，。；：、！？…"
 PLACEHOLDER_RE = re.compile(r"\[[A-Z]+_\d+\]")
@@ -49,11 +66,27 @@ REASON_BY_THEME: dict[str, str] = {
 }
 
 
+def _nage_is_standalone_filler(rest: str) -> bool:
+    """句首“那个”后接 rest 时，是否可当作独立填充词删掉（M13）。
+
+    可删：后接为空、句子标点、空格、另一个填充词、代词或从句开头词。
+    保留：其余一切情形，如后紧跟名词/指代内容（“那个项目……”）。
+    """
+    if rest == "" or rest[:1] in _SENTENCE_PUNCT or rest[:1] in (" ", "\t"):
+        return True
+    if any(rest.startswith(word) for word in FILLER_WORDS):
+        return True
+    return any(rest.startswith(word) for word in _NAGE_DELETE_FOLLOWERS)
+
+
 def strip_fillers(text: str) -> str:
     """按位置删口语填充词；其余字符一字不动，不得改写、不得拼接。
 
     位置规则（M5，不再全局替换）：
-    1. 句首：反复删开头的填充词，可带一个后随标点或空格；
+    1. 句首：反复删开头的填充词，可带一个后随标点或空格；其中“那个”
+       须先过独立词边界检查（M13）：后紧跟名词/指代内容时保留，只删
+       真正独立的填充词（后接为空、标点、空格、另一填充词、代词或
+       从句开头词时才可删）；
     2. 句尾：反复删结尾的填充词，可带一个前随标点；
     3. 独立填充词：被句子标点夹在中间的非连接词填充词可删，并合掉一个标点；
     4. 句中作步骤连接词的“然后”等一律保留，原样不动。
@@ -67,6 +100,8 @@ def strip_fillers(text: str) -> str:
         for word in FILLER_WORDS:
             if out.startswith(word):
                 rest = out[len(word):]
+                if word == "那个" and not _nage_is_standalone_filler(rest):
+                    continue
                 if rest[:1] in punct or rest[:1] in (" ", "\t"):
                     rest = rest[1:]
                 out = rest

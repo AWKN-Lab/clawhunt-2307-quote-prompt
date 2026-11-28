@@ -445,3 +445,49 @@ def test_m12_default_schema_is_delivered_file():
     output, _ = extract("E01")
     output["extra_key"] = "x"
     assert validate_output(output)
+
+
+# ---- M13：句首“那个”先过独立词边界检查，后紧跟名词/指代内容时保留 ----
+
+
+def test_m13_leading_nage_with_noun_kept():
+    # 裁决原例：句首“那个项目……”是指示代词，不得删。
+    sentence = "那个项目我们做了整整三年时间"
+    assert ex.strip_fillers(sentence) == sentence
+
+
+def test_m13_leading_nage_with_classifier_noun_kept():
+    assert ex.strip_fillers("那个人教会我先验证再投入") == "那个人教会我先验证再投入"
+    assert ex.strip_fillers("那个东西一直放在办公室里没人动") == "那个东西一直放在办公室里没人动"
+
+
+def test_m13_leading_nage_with_adjective_noun_kept():
+    assert ex.strip_fillers("那个大项目我们做了三年时间") == "那个大项目我们做了三年时间"
+
+
+def test_m13_leading_true_filler_nage_still_removed():
+    # 正控：真正独立的填充词仍可删（后接标点、代词、另一填充词）。
+    assert (
+        ex.strip_fillers("那个，我觉得先把小事做好再做大事")
+        == "我觉得先把小事做好再做大事"
+    )
+    assert (
+        ex.strip_fillers("那个我觉得先把小事做好再做大事")
+        == "我觉得先把小事做好再做大事"
+    )
+    assert ex.strip_fillers("嗯那个先把问题写下来再动手做") == "先把问题写下来再动手做"
+    assert ex.strip_fillers("那个") == ""
+
+
+def test_m13_extract_keeps_nage_project_sentence():
+    transcript = [
+        {"seq": 1, "speaker_role": "host", "timestamp": "00:00:01", "text": "那个项目我们做了整整三年时间"},
+        {"seq": 2, "speaker_role": "host", "timestamp": "00:00:02", "text": "我认为做内容先要想清楚读者是谁"},
+        {"seq": 3, "speaker_role": "guest", "timestamp": "00:00:03", "text": "先把问题写下来再动手做就不会乱"},
+        {"seq": 4, "speaker_role": "host", "timestamp": "00:00:04", "text": "那年我们三个人挤在一间办公室里"},
+        {"seq": 5, "speaker_role": "guest", "timestamp": "00:00:05", "text": "回头看那次失败教会我先验证再投入"},
+    ]
+    output = ex.extract_quotes(transcript, "E99", PROMPT_PATH)
+    texts = [q["text"] for q in output["quotes"]]
+    assert "那个项目我们做了整整三年时间" in texts
+    assert guard.verify(output, transcript) == []

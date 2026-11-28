@@ -6,7 +6,7 @@ ClawHunt #2307（S5-IP-016）样品：会员空间平台 · 金句候选抽取�
 
 - `prompts/ip.quotes.v1.md`：金句候选抽取提示词，版本 `ip.quotes.v1`，含变量声明（episode_id、transcript、max_quotes）、严格渲染规则与 3 条虚构 few-shot 示例。
 - `src/prompt_loader.py`：模板加载、变量声明、严格渲染（缺失或未声明的变量一律报错）。
-- `src/extractor.py`：按提示词规则抽取候选的确定性参考实现（角色过滤、占位符过滤、金额过滤、隐私/商业数据排除、去填充词、12–40 字、5–10 条、按适合程度排序）。去填充词只按位置删（句首、句尾、独立填充词；句中作步骤连接词的“然后”等保留）。隐私/商业数据排除按 `EXCLUSION_RULES` 规则表执行（占位符、金额、隐私标记、商业标记四类，命中即排除）；候选不足 5 条时直接报错，不放宽任何安全规则去凑数。
+- `src/extractor.py`：按提示词规则抽取候选的确定性参考实现（角色过滤、占位符过滤、金额过滤、隐私/商业数据排除、去填充词、12–40 字、5–10 条、按适合程度排序）。去填充词只按位置删（句首、句尾、独立填充词；句中作步骤连接词的“然后”等保留）；句首的“那个”先过独立词边界检查，后紧跟名词/指代内容时保留，只删真正独立的填充词（M13）。隐私/商业数据排除按 `EXCLUSION_RULES` 规则表执行（占位符、金额、隐私标记、商业标记四类，命中即排除）；候选不足 5 条时直接报错，不放宽任何安全规则去凑数。
 - `src/schema.py`：输出 JSON Schema 校验，实际执行 `schema/quotes.schema.json`（只用标准库解析并执行该文件：type、required、additionalProperties、长度、enum、const、条数均由 schema 文件驱动；改 schema 文件即改校验行为）。手写校验器已删除，不再作为校验依据。
 - `src/quote_guard.py`：逐字引用守卫——每条候选必须等于其 seq 对应分段去掉口语填充词后的原文，seq 与 speaker_role 必须与出处一致；不符拒收。守卫还重新检查原始分段：含占位符、金额或敏感标记的来源分段一律拦截，即使候选逐字与原文一致。
 - `data/episode-01.json` ~ `data/episode-05.json`：5 期虚构转写稿，每期 12 条分段（7 条合格、1 条占位符、1 条听众、1 条金额、1 条过短、1 条过长）。
@@ -32,7 +32,7 @@ python3 scripts/check_quotes.py
 
 ## 实测结果（2026-11-28 返工后）
 
-- pytest：82 passed，见 `evidence/pytest-20261128.log`。
+- pytest：87 passed，见 `evidence/pytest-20261128.log`。
 - 变异自证：`MUTATION CHECK: PASS`，8/8 变异均被对应检查抓住，见 `evidence/mutation-check-20261128.log`。
 - 引用守卫：`QUOTE GUARD CHECK: PASS`，5 期共 35 条候选逐字核对通过，伪造引用负控与占位符/金额/敏感标记三类来源复查负控均被拦截，见 `evidence/quote-guard-20261128.log`。
 - 一键复跑：`SELFTEST: PASS`。
